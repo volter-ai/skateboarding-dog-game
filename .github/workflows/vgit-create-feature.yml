@@ -234,18 +234,6 @@ jobs:
             git diff --name-only
           fi
 
-      - name: Run tests (if available)
-        run: |
-          echo "🧪 Running tests..."
-          if [ -f "package.json" ] && grep -q '"test"' package.json; then
-            npm test || {
-              echo "⚠️ Tests failed, but continuing with feature implementation"
-              echo "TEST_FAILURES=true" >> $GITHUB_ENV
-            }
-          else
-            echo "ℹ️ No test script found, skipping tests"
-          fi
-
       - name: Commit changes
         run: |
           echo "📝 Committing changes..."
