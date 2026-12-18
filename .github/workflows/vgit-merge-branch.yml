@@ -142,11 +142,34 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      - name: Install dependencies
+      - name: Install dependencies and run pre-merge checks
         if: env.MERGE_CONFLICTS == 'false'
         run: |
+          echo "🔧 Running pre-merge checks..."
+          
           if [ -f "package.json" ]; then
+            echo "📦 Installing dependencies..."
             npm install
+            
+            # Run linting if available
+            if npm run lint --silent > /dev/null 2>&1; then
+              echo "🔍 Running linter on target branch..."
+              npm run lint || {
+                echo "⚠️ Linting issues found on target branch"
+                echo "LINT_ISSUES=true" >> $GITHUB_ENV
+              }
+            fi
+            
+            # Run tests if available
+            if npm run test --silent > /dev/null 2>&1; then
+              echo "🧪 Running tests on target branch..."
+              npm test || {
+                echo "⚠️ Tests failing on target branch"
+                echo "TEST_FAILURES=true" >> $GITHUB_ENV
+              }
+            fi
+          else
+            echo "ℹ️ No package.json found, skipping dependency checks"
           fi
 
       - name: Perform merge
@@ -205,8 +228,35 @@ jobs:
           echo "Merge commit: $MERGE_COMMIT"
           echo "MERGE_COMMIT=$MERGE_COMMIT" >> $GITHUB_ENV
 
-      - name: Push merged changes
+      - name: Run post-merge validation
         if: env.MERGE_CONFLICTS == 'false'
+        run: |
+          echo "✅ Running post-merge validation..."
+          
+          if [ -f "package.json" ]; then
+            # Run linting on merged code
+            if npm run lint --silent > /dev/null 2>&1; then
+              echo "🔍 Running linter on merged code..."
+              npm run lint || {
+                echo "❌ Linting failed after merge"
+                echo "POST_MERGE_LINT_FAILED=true" >> $GITHUB_ENV
+              }
+            fi
+            
+            # Run tests on merged code
+            if npm run test --silent > /dev/null 2>&1; then
+              echo "🧪 Running tests on merged code..."
+              npm test || {
+                echo "❌ Tests failed after merge"
+                echo "POST_MERGE_TEST_FAILED=true" >> $GITHUB_ENV
+              }
+            fi
+          fi
+          
+          echo "✅ Post-merge validation completed"
+
+      - name: Push merged changes
+        if: env.MERGE_CONFLICTS == 'false' && env.POST_MERGE_LINT_FAILED != 'true' && env.POST_MERGE_TEST_FAILED != 'true'
         run: |
           echo "🚀 Pushing merged changes..."
           git push origin ${{ github.event.inputs.target_branch }} || {
@@ -216,7 +266,7 @@ jobs:
           echo "✅ Merged changes pushed successfully"
 
       - name: Create deployment preview (if applicable)
-        if: env.MERGE_CONFLICTS == 'false'
+        if: env.MERGE_CONFLICTS == 'false' && env.POST_MERGE_LINT_FAILED != 'true' && env.POST_MERGE_TEST_FAILED != 'true'
         run: |
           echo "🌐 Creating post-merge deployment preview..."
           

@@ -131,6 +131,29 @@ jobs:
           echo "📦 Installing dependencies..."
           npm install
 
+      - name: Run pre-build checks
+        if: env.PROJECT_TYPE == 'nodejs'
+        run: |
+          echo "🔧 Running pre-build checks..."
+
+          # Run linting if available
+          if npm run lint --silent > /dev/null 2>&1; then
+            echo "🔍 Running linter..."
+            npm run lint || {
+              echo "⚠️ Linting issues found (continuing with deployment)"
+              echo "LINT_ISSUES=true" >> $GITHUB_ENV
+            }
+          fi
+
+          # Run type checking if available
+          if npm run type-check --silent > /dev/null 2>&1 || npm run tsc --silent > /dev/null 2>&1; then
+            echo "📝 Running type checks..."
+            (npm run type-check || npm run tsc) || {
+              echo "⚠️ Type checking issues found (continuing with deployment)"
+              echo "TYPE_ISSUES=true" >> $GITHUB_ENV
+            }
+          fi
+
       - name: Build project
         if: env.HAS_BUILD_SCRIPT == 'true'
         run: |
@@ -247,8 +270,34 @@ jobs:
             echo "🆔 Deploy ID: $DEPLOY_ID"
           fi
 
-      - name: Generate screenshot (if applicable)
+      - name: Run smoke tests (if applicable)
         if: env.DEPLOY_URL != ''
+        run: |
+          echo "🧪 Running smoke tests on deployed site..."
+
+          # Wait a moment for deployment to be ready
+          sleep 5
+
+          # Basic connectivity test
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${{ env.DEPLOY_URL }}" || echo "000")
+
+          if [ "$HTTP_STATUS" = "200" ]; then
+            echo "✅ Site is accessible (HTTP $HTTP_STATUS)"
+            echo "SMOKE_TEST_PASSED=true" >> $GITHUB_ENV
+          else
+            echo "⚠️ Site returned HTTP $HTTP_STATUS"
+            echo "SMOKE_TEST_PASSED=false" >> $GITHUB_ENV
+          fi
+
+          # Check for basic HTML structure
+          if curl -s "${{ env.DEPLOY_URL }}" | grep -q "<html"; then
+            echo "✅ Valid HTML structure detected"
+          else
+            echo "⚠️ No HTML structure found"
+          fi
+
+      - name: Generate screenshot (if applicable)
+        if: env.DEPLOY_URL != '' && env.SMOKE_TEST_PASSED == 'true'
         run: |
           echo "📸 Generating screenshot of deployed site..."
 
